@@ -119,6 +119,22 @@ def default_ancestor() -> str:
     ).strip()
 
 
+def ensure_commit_available(revision: str) -> str:
+    """Resolve a commit, fetching it from origin when absent from the checkout."""
+    resolved = subprocess.run(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
+        cwd=MZ_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if resolved.returncode == 0:
+        return resolved.stdout.strip()
+    spawn.runv(["git", "fetch", "--no-tags", "--", "origin", revision], cwd=MZ_ROOT)
+    return spawn.capture(
+        ["git", "rev-parse", "FETCH_HEAD^{commit}"], cwd=MZ_ROOT
+    ).strip()
+
+
 def target_dir() -> Path:
     """Resolve `CARGO_TARGET_DIR`, defaulting to `<MZ_ROOT>/target`.
 
@@ -635,6 +651,7 @@ def workflow_default(c: Composition, parser: WorkflowArgumentParser) -> None:
     if not args.skip_ancestor:
         ancestor = args.ancestor or resolve_ancestor()
         assert ancestor is not None
+        ancestor = ensure_commit_available(ancestor)
         print(f"--- Comparing against ancestor {ancestor}")
         force_run = bool(
             spawn.capture(
